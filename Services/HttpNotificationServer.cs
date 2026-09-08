@@ -18,6 +18,11 @@ public sealed class HttpNotificationServer : IDisposable
     /// </summary>
     public const string NotifyPath = "/notify";
 
+    /// <summary>
+    /// 连通性检测接口路径。
+    /// </summary>
+    public const string PingPath = "/ping";
+
     private readonly Func<NotifyRequest, Task> _notificationHandler;
     private readonly ILogger? _logger;
     private HttpListener? _listener;
@@ -168,6 +173,17 @@ public sealed class HttpNotificationServer : IDisposable
 
         try
         {
+            // 路径校验
+            var path = request.Url?.AbsolutePath ?? string.Empty;
+
+            // /ping 连通性检测：支持 GET 和 POST，返回纯文本 pong
+            if (string.Equals(path, PingPath, StringComparison.OrdinalIgnoreCase))
+            {
+                _logger?.LogDebug("收到 ping 请求：{Method} {Path}", request.HttpMethod, path);
+                await WriteTextResponseAsync(response, 200, "pong");
+                return;
+            }
+
             // 仅允许 POST
             if (!string.Equals(request.HttpMethod, "POST", StringComparison.OrdinalIgnoreCase))
             {
@@ -176,12 +192,11 @@ public sealed class HttpNotificationServer : IDisposable
                 return;
             }
 
-            // 路径校验
-            var path = request.Url?.AbsolutePath ?? string.Empty;
+            // 提醒路径校验
             if (!string.Equals(path, NotifyPath, StringComparison.OrdinalIgnoreCase))
             {
                 _logger?.LogDebug("拒绝无效路径：{Path}", path);
-                await WriteJsonResponseAsync(response, 404, false, $"未找到路径 {path}。请使用 {NotifyPath}。");
+                await WriteJsonResponseAsync(response, 404, false, $"未找到路径 {path}。请使用 {NotifyPath} 或 {PingPath}。");
                 return;
             }
 
@@ -285,6 +300,19 @@ public sealed class HttpNotificationServer : IDisposable
 
         var json = JsonSerializer.Serialize(payload);
         var buffer = Encoding.UTF8.GetBytes(json);
+        response.ContentLength64 = buffer.Length;
+        await response.OutputStream.WriteAsync(buffer);
+    }
+
+    /// <summary>
+    /// 写入纯文本响应。
+    /// </summary>
+    private static async Task WriteTextResponseAsync(HttpListenerResponse response, int statusCode, string text)
+    {
+        response.StatusCode = statusCode;
+        response.ContentType = "text/plain; charset=utf-8";
+
+        var buffer = Encoding.UTF8.GetBytes(text);
         response.ContentLength64 = buffer.Length;
         await response.OutputStream.WriteAsync(buffer);
     }

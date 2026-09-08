@@ -5,10 +5,10 @@
 
 id: NotifyIsland
 name: NotifyIsland
-description: 通过 HTTP 接口触发 ClassIsland 提醒。监听 localhost:5002/notify，接收 POST JSON 请求并发送自定义提醒。
+description: 通过 HTTP 接口触发 ClassIsland 提醒。监听 localhost:5002/notify 接收 POST JSON 请求并发送自定义提醒，同时提供 /ping 接口用于连通性检测。
 entranceAssembly: "NotifyIsland.dll"
 url: https://github.com/linxianlww/NotifyIsland/
-version: 1.0.0.0
+version: 1.0.1.0
 apiVersion: 2.0.0.0
 author: 咏叹调 Aria
 repoOwner: linxianlww

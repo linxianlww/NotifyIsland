@@ -150,9 +150,11 @@ public class HttpNotificationProvider : NotificationProviderBase, IHostedService
     private static CiNotificationRequest BuildNotificationRequest(NotifyRequest request)
     {
         // ---- 遮罩（标题）----
-        var leftIcon = request.TitleLeftIcon ?? "lucide(\\ue0ff)";
+        // 左图标默认使用 info 图标（lucide \ue0fe）
+        var leftIcon = request.TitleLeftIcon ?? "lucide(\\ue0fe)";
         var rightIcon = request.TitleRightIcon ?? "lucide(\\ue224)";
-        var hasRightIcon = request.TitleHasRightIcon ?? true;
+        // 右图标默认关闭
+        var hasRightIcon = request.TitleHasRightIcon ?? false;
 
         var maskContent = NotificationContent.CreateTwoIconsMask(
             text: request.Title,
@@ -163,8 +165,8 @@ public class HttpNotificationProvider : NotificationProviderBase, IHostedService
             {
                 content.Duration = TimeSpan.FromSeconds(request.TitleDuration);
                 content.SpeechContent = request.TitleVoice ?? request.Title;
-                if (request.TitleSpeechEnabled.HasValue)
-                    content.IsSpeechEnabled = request.TitleSpeechEnabled.Value;
+                // 遮罩语音默认关闭
+                content.IsSpeechEnabled = request.TitleSpeechEnabled ?? false;
                 if (!string.IsNullOrWhiteSpace(request.TitleColor))
                     content.Color = TryParseBrush(request.TitleColor);
             });
@@ -194,8 +196,8 @@ public class HttpNotificationProvider : NotificationProviderBase, IHostedService
                     factory: content =>
                     {
                         content.SpeechContent = request.ContentVoice ?? request.Content;
-                        if (request.ContentSpeechEnabled.HasValue)
-                            content.IsSpeechEnabled = request.ContentSpeechEnabled.Value;
+                        // 正文语音默认关闭
+                        content.IsSpeechEnabled = request.ContentSpeechEnabled ?? false;
                         if (!string.IsNullOrWhiteSpace(request.ContentColor))
                             content.Color = TryParseBrush(request.ContentColor);
                     });
@@ -209,8 +211,8 @@ public class HttpNotificationProvider : NotificationProviderBase, IHostedService
                         if (request.ContentDuration.HasValue)
                             content.Duration = TimeSpan.FromSeconds(request.ContentDuration.Value);
                         content.SpeechContent = request.ContentVoice ?? request.Content;
-                        if (request.ContentSpeechEnabled.HasValue)
-                            content.IsSpeechEnabled = request.ContentSpeechEnabled.Value;
+                        // 正文语音默认关闭
+                        content.IsSpeechEnabled = request.ContentSpeechEnabled ?? false;
                         if (!string.IsNullOrWhiteSpace(request.ContentColor))
                             content.Color = TryParseBrush(request.ContentColor);
                     });
