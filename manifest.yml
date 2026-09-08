@@ -13,5 +13,5 @@ apiVersion: 2.0.0.0
 author: 咏叹调 Aria
 repoOwner: linxianlww
 repoName: NotifyIsland
-assetsRoot: master/
+assetsRoot: master
 supportedOSPlatforms: [Windows]
