@@ -1,0 +1,1289 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="NotifyIsland —— 在后台安静运行的小服务，任何脚本、工具或手机发来一条消息，ClassIsland 就会立刻弹出提醒。">
+<meta name="keywords" content="NotifyIsland,ClassIsland,HTTP提醒,插件,通知">
+<title>NotifyIsland — 一条请求，提醒即达</title>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+
+<style>
+/* ============ 基础 ============ */
+*, *::before, *::after { box-sizing: border-box; }
+* { margin: 0; padding: 0; }
+
+:root {
+  --ink: #06080F;
+  --ink-2: #0A0E1B;
+  --text: #EDF1FF;
+  --muted: #93A0BC;
+  --line: rgba(148, 163, 184, 0.14);
+  --card: rgba(255, 255, 255, 0.038);
+  --card-hi: rgba(255, 255, 255, 0.072);
+  --brand: #6D7BFF;
+  --brand-2: #34D3E0;
+  --brand-3: #B47CFF;
+  --font-sans: 'Manrope', -apple-system, BlinkMacSystemFont, 'PingFang SC',
+               'HarmonyOS Sans SC', 'Microsoft YaHei', 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --r-lg: 26px;
+  --r: 16px;
+  --r-sm: 10px;
+  --sp: 0;
+}
+
+html {
+  scroll-snap-type: y mandatory;
+  scroll-behavior: smooth;
+  background: var(--ink);
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  font-family: var(--font-sans);
+  background: var(--ink);
+  color: var(--text);
+  line-height: 1.75;
+  letter-spacing: -0.011em;
+  overflow-x: clip;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+a { color: inherit; }
+svg { display: block; }
+::selection { background: rgba(109,123,255,.4); color: #fff; }
+
+/* 滚动条 */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: rgba(148,163,184,.22);
+  border-radius: 99px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover { background: rgba(148,163,184,.4); background-clip: content-box; }
+
+/* ============ 滚动驱动的背景 ============ */
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background:
+    radial-gradient(120% 78% at 50% -10%, #141C38 0%, #0A0E1C 52%, #05070E 100%);
+}
+
+.glow {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(90px);
+  will-change: transform;
+  opacity: .62;
+}
+.glow-1 {
+  width: 48vmax; height: 48vmax;
+  left: -14vmax; top: -16vmax;
+  background: radial-gradient(circle, rgba(109,123,255,.60), transparent 66%);
+  transform: translate3d(calc(var(--sp) * 10vw), calc(var(--sp) * -26vh), 0);
+}
+.glow-2 {
+  width: 42vmax; height: 42vmax;
+  right: -14vmax; top: 12%;
+  background: radial-gradient(circle, rgba(52,211,224,.38), transparent 66%);
+  transform: translate3d(calc(var(--sp) * -16vw), calc(var(--sp) * 22vh), 0);
+}
+.glow-3 {
+  width: 54vmax; height: 54vmax;
+  left: 22%; bottom: -32vmax;
+  background: radial-gradient(circle, rgba(180,124,255,.34), transparent 66%);
+  transform: translate3d(calc(var(--sp) * 18vw), calc(var(--sp) * -20vh), 0);
+}
+
+.grid-lines {
+  position: absolute;
+  inset: -10%;
+  background-image:
+    linear-gradient(rgba(255,255,255,.026) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255,255,255,.026) 1px, transparent 1px);
+  background-size: 68px 68px;
+  -webkit-mask-image: radial-gradient(ellipse 82% 62% at 50% 42%, #000 26%, transparent 78%);
+  mask-image: radial-gradient(ellipse 82% 62% at 50% 42%, #000 26%, transparent 78%);
+  transform: translate3d(0, calc(var(--sp) * -90px), 0);
+}
+
+.vignette {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse 92% 78% at 50% 50%, transparent 42%, rgba(3,5,11,.72) 100%);
+}
+
+/* ============ 导航 ============ */
+.nav {
+  position: fixed;
+  inset: 0 0 auto 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 18px clamp(18px, 5vw, 56px);
+  border-bottom: 1px solid transparent;
+  transition: background .5s ease, border-color .5s ease, padding .5s ease,
+              backdrop-filter .5s ease;
+}
+.nav.scrolled {
+  padding-top: 11px;
+  padding-bottom: 11px;
+  background: rgba(8, 11, 22, .74);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(20px) saturate(160%);
+  border-bottom-color: var(--line);
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  text-decoration: none;
+  font-weight: 800;
+  font-size: 1.02rem;
+  letter-spacing: -0.03em;
+  color: var(--text);
+}
+.brand-mark {
+  width: 34px; height: 34px;
+  border-radius: 11px;
+  display: grid; place-items: center;
+  color: #fff;
+  background: linear-gradient(140deg, var(--brand) 0%, var(--brand-3) 60%, var(--brand-2) 140%);
+  box-shadow: 0 8px 22px -6px rgba(109,123,255,.65), inset 0 1px 0 rgba(255,255,255,.32);
+}
+.brand-mark svg { width: 17px; height: 17px; }
+
+.nav-menu { display: flex; gap: 4px; }
+.nav-menu a {
+  padding: 8px 15px;
+  border-radius: 99px;
+  font-size: .89rem;
+  font-weight: 500;
+  color: var(--muted);
+  text-decoration: none;
+  transition: color .3s, background .3s;
+}
+.nav-menu a:hover { color: var(--text); background: rgba(255,255,255,.055); }
+.nav-menu a.active { color: var(--text); background: rgba(255,255,255,.075); }
+
+.nav-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 18px;
+  border-radius: 99px;
+  font-size: .88rem;
+  font-weight: 650;
+  text-decoration: none;
+  color: var(--text);
+  background: rgba(255,255,255,.055);
+  border: 1px solid var(--line);
+  transition: background .3s, border-color .3s, box-shadow .3s, transform .3s;
+}
+.nav-cta svg { width: 15px; height: 15px; }
+.nav-cta:hover {
+  background: linear-gradient(135deg, var(--brand), var(--brand-3));
+  border-color: transparent;
+  box-shadow: 0 12px 30px -10px rgba(109,123,255,.85);
+  transform: translateY(-1px);
+}
+
+/* ============ 右侧小圆点 ============ */
+.dots {
+  position: fixed;
+  right: clamp(14px, 2.2vw, 30px);
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 55;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+.dots a {
+  position: relative;
+  width: 9px; height: 9px;
+  border-radius: 50%;
+  background: rgba(255,255,255,.2);
+  transition: all .42s cubic-bezier(.2,.7,.2,1);
+}
+.dots a::after {
+  content: attr(data-label);
+  position: absolute;
+  right: 24px; top: 50%;
+  transform: translateY(-50%) translateX(8px);
+  padding: 5px 11px;
+  border-radius: 9px;
+  font-size: .73rem;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--text);
+  background: rgba(14,18,32,.94);
+  border: 1px solid var(--line);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .3s, transform .3s;
+}
+.dots a:hover::after { opacity: 1; transform: translateY(-50%) translateX(0); }
+.dots a:hover { background: rgba(255,255,255,.5); }
+.dots a.active {
+  height: 24px;
+  border-radius: 6px;
+  background: linear-gradient(180deg, var(--brand), var(--brand-2));
+  box-shadow: 0 0 0 4px rgba(109,123,255,.16), 0 0 16px rgba(109,123,255,.6);
+}
+
+/* ============ 分屏 ============ */
+.panel {
+  position: relative;
+  z-index: 1;
+  min-height: 100vh;
+  min-height: 100svh;
+  display: flex;
+  align-items: center;
+  padding: 106px clamp(20px, 5vw, 56px) 74px;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+.panel-inner { width: 100%; max-width: 1140px; margin: 0 auto; }
+
+/* ============ 入场动画 ============ */
+.reveal {
+  opacity: 0;
+  transform: translateY(26px);
+  transition: opacity .9s cubic-bezier(.2,.7,.2,1),
+              transform .9s cubic-bezier(.2,.7,.2,1);
+  transition-delay: var(--d, 0s);
+  will-change: opacity, transform;
+}
+.reveal.in { opacity: 1; transform: none; }
+
+/* ============ 通用文字 ============ */
+.eyebrow {
+  display: inline-block;
+  margin-bottom: 14px;
+  font-size: .74rem;
+  font-weight: 700;
+  letter-spacing: .22em;
+  background: linear-gradient(100deg, #A5B4FC, #67E8F9);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+h1 {
+  font-size: clamp(2.35rem, 6.4vw, 4.5rem);
+  font-weight: 800;
+  line-height: 1.07;
+  letter-spacing: -0.045em;
+}
+h2 {
+  font-size: clamp(1.7rem, 3.6vw, 2.75rem);
+  font-weight: 800;
+  line-height: 1.16;
+  letter-spacing: -0.035em;
+}
+.grad {
+  background: linear-gradient(100deg, #A5B4FC 0%, #67E8F9 48%, #C4B5FD 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.lead {
+  font-size: clamp(1rem, 1.35vw, 1.13rem);
+  color: var(--muted);
+  line-height: 1.85;
+}
+.panel-head { max-width: 660px; margin: 0 auto clamp(26px, 4.6vh, 52px); text-align: center; }
+.panel-head p { margin-top: 14px; color: var(--muted); font-size: clamp(.95rem,1.2vw,1.06rem); }
+
+/* ============ 按钮 ============ */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 15px 30px;
+  border-radius: 99px;
+  font-family: inherit;
+  font-size: .97rem;
+  font-weight: 650;
+  text-decoration: none;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: transform .35s cubic-bezier(.2,.7,.2,1), box-shadow .35s,
+              background .35s, border-color .35s, color .35s;
+}
+.btn svg { width: 17px; height: 17px; }
+.btn-primary {
+  color: #fff;
+  background: linear-gradient(135deg, #6D7BFF 0%, #8B5CF6 55%, #34D3E0 135%);
+  box-shadow: 0 16px 42px -16px rgba(109,123,255,.95), inset 0 1px 0 rgba(255,255,255,.28);
+}
+.btn-primary:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 24px 54px -16px rgba(109,123,255,1), inset 0 1px 0 rgba(255,255,255,.35);
+}
+.btn-ghost {
+  color: var(--text);
+  background: rgba(255,255,255,.045);
+  border-color: var(--line);
+}
+.btn-ghost:hover {
+  background: rgba(255,255,255,.09);
+  border-color: rgba(255,255,255,.24);
+  transform: translateY(-2px);
+}
+
+/* ============ 首屏 ============ */
+.hero-inner { text-align: center; display: flex; flex-direction: column; align-items: center; }
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 17px 6px 7px;
+  border-radius: 99px;
+  font-size: .81rem;
+  font-weight: 500;
+  color: #C6D0E9;
+  background: rgba(255,255,255,.045);
+  border: 1px solid var(--line);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+.chip b {
+  padding: 3px 10px;
+  border-radius: 99px;
+  font-size: .74rem;
+  font-weight: 700;
+  letter-spacing: .01em;
+  color: #fff;
+  background: linear-gradient(135deg, var(--brand), var(--brand-3));
+}
+.hero-inner h1 { margin: 26px 0 22px; }
+.hero-inner .lead { max-width: 590px; margin: 0 auto; }
+.cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 14px;
+  margin-top: 38px;
+}
+
+.scroll-cue {
+  position: absolute;
+  left: 50%;
+  bottom: 30px;
+  transform: translateX(-50%);
+  width: 22px; height: 36px;
+  border-radius: 99px;
+  border: 1px solid rgba(255,255,255,.16);
+  display: grid;
+  justify-items: center;
+  padding-top: 7px;
+}
+.scroll-cue i {
+  width: 3px; height: 7px;
+  border-radius: 3px;
+  background: rgba(255,255,255,.6);
+  animation: cue 1.9s cubic-bezier(.6,.05,.3,.95) infinite;
+}
+@keyframes cue {
+  0%, 100% { transform: translateY(0); opacity: 1; }
+  55% { transform: translateY(13px); opacity: .15; }
+}
+
+/* ============ 两栏布局 ============ */
+.split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: clamp(30px, 4.5vw, 70px);
+  align-items: center;
+}
+.split h2 { margin-bottom: 18px; }
+.split .lead + .ticks { margin-top: 26px; }
+
+.ticks { list-style: none; display: flex; flex-direction: column; gap: 13px; }
+.ticks li {
+  position: relative;
+  padding-left: 32px;
+  font-size: .95rem;
+  color: var(--muted);
+}
+.ticks li::before {
+  content: '';
+  position: absolute;
+  left: 0; top: .38em;
+  width: 19px; height: 19px;
+  border-radius: 50%;
+  background: rgba(109,123,255,.15);
+  border: 1px solid rgba(109,123,255,.35);
+}
+.ticks li::after {
+  content: '';
+  position: absolute;
+  left: 6.4px; top: .68em;
+  width: 5px; height: 9px;
+  border: solid #A5B4FC;
+  border-width: 0 1.7px 1.7px 0;
+  transform: rotate(42deg);
+}
+
+/* ============ 代码窗口 ============ */
+.window {
+  border-radius: var(--r);
+  border: 1px solid var(--line);
+  background: linear-gradient(180deg, rgba(17,22,40,.94), rgba(9,12,22,.97));
+  box-shadow: 0 44px 90px -46px rgba(0,0,0,.95), inset 0 1px 0 rgba(255,255,255,.055);
+  overflow: hidden;
+}
+.window-bar {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+  background: rgba(255,255,255,.015);
+}
+.wdot { width: 10px; height: 10px; border-radius: 50%; }
+.wdot.r { background: #FF5F57; }
+.wdot.y { background: #FEBC2E; }
+.wdot.g { background: #28C840; }
+.window-title {
+  margin-left: 9px;
+  font-family: var(--font-mono);
+  font-size: .74rem;
+  color: var(--muted);
+  letter-spacing: 0;
+}
+.window pre {
+  padding: 20px 22px;
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: .8rem;
+  line-height: 1.9;
+  color: #C9D3EC;
+  letter-spacing: 0;
+}
+.c-com { color: #59637D; }
+.c-fn  { color: #C792EA; }
+.c-str { color: #7EE787; }
+.c-url { color: #67E8F9; }
+
+/* ============ 提醒预览卡 ============ */
+.mock {
+  position: relative;
+  margin-top: 18px;
+  padding: 22px 24px 24px;
+  border-radius: 20px;
+  overflow: hidden;
+  background: linear-gradient(150deg, rgba(109,123,255,.17), rgba(52,211,224,.07) 60%, rgba(255,255,255,.03));
+  border: 1px solid rgba(255,255,255,.12);
+  box-shadow: 0 30px 70px -34px rgba(0,0,0,.9);
+}
+.mock::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 15% -20%, rgba(255,255,255,.16), transparent 58%);
+  pointer-events: none;
+}
+.mock-top { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+.mock-icon {
+  width: 32px; height: 32px;
+  border-radius: 10px;
+  display: grid; place-items: center;
+  color: #fff;
+  background: linear-gradient(135deg, var(--brand), var(--brand-2));
+  box-shadow: 0 8px 20px -8px rgba(109,123,255,.9);
+}
+.mock-icon svg { width: 15px; height: 15px; }
+.mock-tag {
+  font-size: .7rem;
+  font-weight: 700;
+  letter-spacing: .16em;
+  color: #A5B4FC;
+  text-transform: uppercase;
+}
+.mock-title { font-size: 1.24rem; font-weight: 750; letter-spacing: -0.02em; }
+.mock-text { margin-top: 4px; font-size: .9rem; color: var(--muted); }
+.mock-bar {
+  margin-top: 18px;
+  height: 3px;
+  border-radius: 3px;
+  background: rgba(255,255,255,.12);
+  overflow: hidden;
+}
+.mock-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: linear-gradient(90deg, var(--brand), var(--brand-2));
+  animation: barfill 5.5s ease-in-out infinite;
+}
+@keyframes barfill {
+  0% { width: 0; }
+  70%, 100% { width: 100%; }
+}
+
+/* ============ 功能卡片 ============ */
+.cards {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 17px;
+}
+.card {
+  position: relative;
+  padding: 25px 23px 26px;
+  border-radius: var(--r);
+  background: var(--card);
+  border: 1px solid var(--line);
+  overflow: hidden;
+  transition: transform .45s cubic-bezier(.2,.7,.2,1), background .45s, border-color .45s;
+}
+.card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity .45s;
+  background: radial-gradient(340px circle at var(--mx, 50%) var(--my, 0%), rgba(109,123,255,.16), transparent 68%);
+  pointer-events: none;
+}
+.card:hover { transform: translateY(-4px); background: var(--card-hi); border-color: rgba(255,255,255,.19); }
+.card:hover::before { opacity: 1; }
+
+.card-icon {
+  width: 42px; height: 42px;
+  border-radius: 13px;
+  display: grid; place-items: center;
+  margin-bottom: 17px;
+  color: #A5B4FC;
+  background: rgba(109,123,255,.12);
+  border: 1px solid rgba(109,123,255,.24);
+}
+.card-icon svg { width: 20px; height: 20px; }
+.card:nth-child(2) .card-icon { color: #7DD3FC; background: rgba(52,211,224,.11); border-color: rgba(52,211,224,.24); }
+.card:nth-child(3) .card-icon { color: #C4B5FD; background: rgba(180,124,255,.12); border-color: rgba(180,124,255,.24); }
+.card:nth-child(4) .card-icon { color: #FBCFE8; background: rgba(244,114,182,.11); border-color: rgba(244,114,182,.22); }
+.card:nth-child(5) .card-icon { color: #86EFAC; background: rgba(52,211,153,.11); border-color: rgba(52,211,153,.22); }
+.card:nth-child(6) .card-icon { color: #FDBA74; background: rgba(251,146,60,.11); border-color: rgba(251,146,60,.22); }
+
+.card h3 { font-size: 1.03rem; font-weight: 700; letter-spacing: -0.02em; margin-bottom: 7px; }
+.card p { font-size: .875rem; color: var(--muted); line-height: 1.72; }
+
+/* ============ 步骤 ============ */
+.steps {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 20px;
+  position: relative;
+}
+.step {
+  position: relative;
+  padding: 30px 26px 32px;
+  border-radius: var(--r);
+  background: linear-gradient(180deg, rgba(255,255,255,.055), rgba(255,255,255,.018));
+  border: 1px solid var(--line);
+  transition: border-color .4s, transform .45s cubic-bezier(.2,.7,.2,1);
+}
+.step:hover { border-color: rgba(109,123,255,.4); transform: translateY(-3px); }
+.step-num {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 1.9rem;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  margin-bottom: 18px;
+  background: linear-gradient(160deg, #A5B4FC, #67E8F9);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.step h3 { font-size: 1.05rem; font-weight: 700; margin-bottom: 8px; letter-spacing: -0.02em; }
+.step p { font-size: .88rem; color: var(--muted); line-height: 1.72; }
+.step code {
+  font-family: var(--font-mono);
+  font-size: .8rem;
+  color: #A5B4FC;
+  background: rgba(109,123,255,.1);
+  padding: 1px 7px;
+  border-radius: 6px;
+}
+
+.steps-note {
+  margin-top: 30px;
+  text-align: center;
+  font-size: .9rem;
+  color: var(--muted);
+}
+.steps-note b { color: var(--text); font-weight: 650; }
+
+/* ============ 参数表 ============ */
+.table-wrap {
+  max-width: 880px;
+  margin: 0 auto;
+  border-radius: var(--r);
+  border: 1px solid var(--line);
+  background: rgba(255,255,255,.022);
+  overflow: hidden;
+}
+table { width: 100%; border-collapse: collapse; font-size: .86rem; }
+thead th {
+  padding: 13px 20px;
+  text-align: left;
+  font-size: .69rem;
+  font-weight: 700;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--muted);
+  background: rgba(255,255,255,.032);
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+tbody td {
+  padding: 10px 20px;
+  border-bottom: 1px solid rgba(148,163,184,.075);
+  color: var(--muted);
+  transition: color .3s, background .3s;
+}
+tbody tr:last-child td { border-bottom: none; }
+tbody tr:hover td { background: rgba(255,255,255,.028); color: #C9D3EC; }
+td code {
+  font-family: var(--font-mono);
+  font-size: .79rem;
+  color: #A5B4FC;
+  background: rgba(109,123,255,.1);
+  padding: 2px 8px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+.req {
+  font-size: .74rem;
+  font-weight: 600;
+  color: #FDA4AF;
+  background: rgba(244,63,94,.1);
+  border: 1px solid rgba(244,63,94,.2);
+  padding: 1px 8px;
+  border-radius: 99px;
+  white-space: nowrap;
+}
+.opt { font-size: .8rem; color: #64748B; }
+
+/* ============ 下载 ============ */
+.dl-card {
+  position: relative;
+  max-width: 860px;
+  margin: 0 auto;
+  padding: clamp(38px, 6vh, 62px) clamp(24px, 5vw, 56px);
+  border-radius: var(--r-lg);
+  text-align: center;
+  overflow: hidden;
+  background: linear-gradient(158deg, rgba(109,123,255,.15), rgba(52,211,224,.06) 48%, rgba(255,255,255,.02));
+  border: 1px solid rgba(255,255,255,.12);
+  box-shadow: 0 50px 100px -60px rgba(109,123,255,.9);
+}
+.dl-card::before {
+  content: '';
+  position: absolute;
+  top: -55%; left: 50%;
+  width: 130%; height: 120%;
+  transform: translateX(-50%);
+  background: radial-gradient(ellipse at center, rgba(109,123,255,.28), transparent 62%);
+  pointer-events: none;
+}
+.dl-card > * { position: relative; }
+.dl-card h2 { margin-bottom: 12px; }
+.dl-card .lead { max-width: 460px; margin: 0 auto 34px; }
+.dl-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px 26px;
+  margin-top: 26px;
+  font-size: .82rem;
+  color: var(--muted);
+}
+.dl-meta span { display: inline-flex; align-items: center; gap: 7px; }
+.dl-meta svg { width: 14px; height: 14px; color: #A5B4FC; }
+
+.foot {
+  margin-top: clamp(30px, 5vh, 52px);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 8px 22px;
+  font-size: .82rem;
+  color: #6B7794;
+}
+.foot a {
+  color: var(--muted);
+  text-decoration: none;
+  transition: color .3s;
+}
+.foot a:hover { color: var(--text); }
+
+/* ============ 响应式 ============ */
+@media (max-width: 980px) {
+  .cards { grid-template-columns: repeat(2, 1fr); }
+  .split { grid-template-columns: 1fr; gap: 34px; }
+  .steps { grid-template-columns: 1fr; gap: 14px; }
+  .step { padding: 24px 22px; }
+}
+
+@media (max-width: 760px) {
+  html { scroll-snap-type: none; }
+  .panel { min-height: auto; padding: 92px 20px 60px; }
+  .panel-inner { max-width: 100%; }
+  .nav-menu { display: none; }
+  .dots { display: none; }
+  .cards { grid-template-columns: 1fr; }
+  .scroll-cue { display: none; }
+  table { font-size: .8rem; }
+  thead th, tbody td { padding-left: 14px; padding-right: 14px; }
+  .dl-meta { gap: 8px 16px; }
+}
+
+@media (max-height: 720px) and (min-width: 761px) {
+  .panel { padding-top: 92px; padding-bottom: 52px; }
+  .card { padding: 20px 20px 21px; }
+  .card-icon { width: 38px; height: 38px; margin-bottom: 13px; }
+  .card p { font-size: .84rem; }
+  .panel-head { margin-bottom: 24px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; scroll-snap-type: none; }
+  *, *::before, *::after {
+    animation-duration: .001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .001ms !important;
+  }
+  .reveal { opacity: 1; transform: none; }
+}
+</style>
+</head>
+
+<body>
+
+<!-- ========== 滚动驱动的背景 ========== -->
+<div class="backdrop" aria-hidden="true">
+  <div class="glow glow-1"></div>
+  <div class="glow glow-2"></div>
+  <div class="glow glow-3"></div>
+  <div class="grid-lines"></div>
+  <div class="vignette"></div>
+</div>
+
+<!-- ========== 导航 ========== -->
+<header class="nav" id="nav">
+  <a class="brand" href="#hero">
+    <span class="brand-mark">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+           stroke-linecap="round" stroke-linejoin="round">
+        <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/>
+        <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>
+      </svg>
+    </span>
+    NotifyIsland
+  </a>
+
+  <nav class="nav-menu">
+    <a href="#request" data-nav>请求示例</a>
+    <a href="#features" data-nav>功能</a>
+    <a href="#steps" data-nav>用法</a>
+    <a href="#options" data-nav>可选设置</a>
+  </nav>
+
+  <a class="nav-cta" href="https://github.com/linxianlww/NotifyIsland/releases">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+         stroke-linecap="round" stroke-linejoin="round">
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+      <polyline points="7 10 12 15 17 10"/>
+      <line x1="12" y1="15" x2="12" y2="3"/>
+    </svg>
+    下载
+  </a>
+</header>
+
+<!-- ========== 右侧导航点 ========== -->
+<div class="dots">
+  <a href="#hero"     data-label="首页"></a>
+  <a href="#request"  data-label="请求示例"></a>
+  <a href="#features" data-label="功能"></a>
+  <a href="#steps"    data-label="用法"></a>
+  <a href="#options"  data-label="可选设置"></a>
+  <a href="#download" data-label="下载"></a>
+</div>
+
+<!-- ========== 1. 首屏 ========== -->
+<section class="panel" id="hero">
+  <div class="panel-inner hero-inner">
+    <span class="chip reveal" style="--d:.05s">
+      <b>v1.0.1.0</b> ClassIsland 插件
+    </span>
+
+    <h1 class="reveal" style="--d:.14s">
+      一条请求<br><span class="grad">提醒即达</span>
+    </h1>
+
+    <p class="lead reveal" style="--d:.24s">
+      在后台安静地运行一个小服务。任何脚本、工具或手机发来一条消息，
+      ClassIsland 就会立刻弹出你想要的提醒。
+    </p>
+
+    <div class="cta-row reveal" style="--d:.34s">
+      <a class="btn btn-primary" href="#download">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+             stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+          <polyline points="7 10 12 15 17 10"/>
+          <line x1="12" y1="15" x2="12" y2="3"/>
+        </svg>
+        下载插件
+      </a>
+      <a class="btn btn-ghost" href="#request">
+        先看看效果
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+             stroke-linecap="round" stroke-linejoin="round">
+          <line x1="5" y1="12" x2="19" y2="12"/>
+          <polyline points="12 5 19 12 12 19"/>
+        </svg>
+      </a>
+    </div>
+  </div>
+
+  <div class="scroll-cue" aria-hidden="true"><i></i></div>
+</section>
+
+<!-- ========== 2. 请求示例 ========== -->
+<section class="panel" id="request">
+  <div class="panel-inner">
+    <div class="split">
+      <div>
+        <span class="eyebrow reveal">请求示例</span>
+        <h2 class="reveal" style="--d:.08s">
+          写一行命令，<br>提醒就出现在屏幕上
+        </h2>
+        <p class="lead reveal" style="--d:.16s">
+          不需要额外安装什么，也不用打开任何窗口。把下面这段复制到任意能发网络请求的地方，
+          运行它，提醒就会立刻弹出来。
+        </p>
+
+        <ul class="ticks reveal" style="--d:.24s">
+          <li>写好标题和停留时间就够了，其他都可以不填</li>
+          <li>内容太长也没关系，可以设置成滚动展示</li>
+          <li>想让电脑把内容念出来，打开一个开关就行</li>
+        </ul>
+      </div>
+
+      <div>
+        <div class="window reveal" style="--d:.18s">
+          <div class="window-bar">
+            <span class="wdot r"></span>
+            <span class="wdot y"></span>
+            <span class="wdot g"></span>
+            <span class="window-title">发送一条提醒</span>
+          </div>
+<pre><span class="c-com"># 一条命令，发出一条提醒</span>
+<span class="c-fn">curl</span> -X POST <span class="c-url">http://localhost:5002/notify</span> \
+  -H <span class="c-str">"Content-Type: application/json"</span> \
+  -d <span class="c-str">'{</span>
+<span class="c-str">    "title": "上课提醒",</span>
+<span class="c-str">    "title_duration": 5,</span>
+<span class="c-str">    "content": "距离下一节课还有 5 分钟"</span>
+<span class="c-str">  }'</span></pre>
+        </div>
+
+        <div class="mock reveal" style="--d:.28s">
+          <div class="mock-top">
+            <span class="mock-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                   stroke-linecap="round" stroke-linejoin="round">
+                <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/>
+                <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>
+              </svg>
+            </span>
+            <span class="mock-tag">效果预览</span>
+          </div>
+          <div class="mock-title">上课提醒</div>
+          <div class="mock-text">距离下一节课还有 5 分钟</div>
+          <div class="mock-bar"><i></i></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ========== 3. 功能 ========== -->
+<section class="panel" id="features">
+  <div class="panel-inner">
+    <div class="panel-head">
+      <span class="eyebrow reveal">功能</span>
+      <h2 class="reveal" style="--d:.08s">你需要的样子，它都有</h2>
+      <p class="reveal" style="--d:.16s">从最简单的标题提醒，到带语音和滚动的完整通知，都能满足。</p>
+    </div>
+
+    <div class="cards">
+      <article class="card reveal" style="--d:.06s">
+        <div class="card-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+               stroke-linecap="round" stroke-linejoin="round">
+            <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/>
+            <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>
+          </svg>
+        </div>
+        <h3>想发就发</h3>
+        <p>任何能联网的程序都能触发提醒。脚本、快捷指令、手机，甚至另一个小工具。</p>
+      </article>
+
+      <article class="card reveal" style="--d:.12s">
+        <div class="card-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+               stroke-linecap="round" stroke-linejoin="round">
+            <line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/>
+            <line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/>
+            <line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/>
+            <line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/>
+            <line x1="17" y1="16" x2="23" y2="16"/>
+          </svg>
+        </div>
+        <h3>样样都能调</h3>
+        <p>标题、正文、颜色、停留时长，每个细节都可以按你的想法来设置。</p>
+      </article>
+
+      <article class="card reveal" style="--d:.18s">
+        <div class="card-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+               stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+          </svg>
+        </div>
+        <h3>会说话的提醒</h3>
+        <p>让电脑把内容读出来。眼睛不在屏幕前，也一样不会错过重要的事。</p>
+      </article>
+
+      <article class="card reveal" style="--d:.24s">
+        <div class="card-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+               stroke-linecap="round" stroke-linejoin="round">
+            <line x1="3" y1="6" x2="21" y2="6"/>
+            <line x1="3" y1="12" x2="15" y2="12"/>
+            <line x1="3" y1="18" x2="18" y2="18"/>
+          </svg>
+        </div>
+        <h3>长文自动滚动</h3>
+        <p>公告再长也不怕，文字会缓缓滚动，把完整内容一字不落地展示出来。</p>
+      </article>
+
+      <article class="card reveal" style="--d:.3s">
+        <div class="card-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+               stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 2v6"/><path d="M15 2v6"/>
+            <path d="M6 8h12v3a6 6 0 0 1-12 0V8z"/>
+            <path d="M12 17v5"/>
+          </svg>
+        </div>
+        <h3>后台安静待命</h3>
+        <p>跟着 ClassIsland 一起启动和关闭，平时不占地方，也完全不需要打理。</p>
+      </article>
+
+      <article class="card reveal" style="--d:.36s">
+        <div class="card-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+               stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+          </svg>
+        </div>
+        <h3>状态一目了然</h3>
+        <p>一个简单的地址就能确认服务是否正常，随时心里有数，排查问题更轻松。</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- ========== 4. 用法 ========== -->
+<section class="panel" id="steps">
+  <div class="panel-inner">
+    <div class="panel-head">
+      <span class="eyebrow reveal">用法</span>
+      <h2 class="reveal" style="--d:.08s">三步，就能用上</h2>
+      <p class="reveal" style="--d:.16s">从下载到发出第一条提醒，通常用不了一分钟。</p>
+    </div>
+
+    <div class="steps">
+      <article class="step reveal" style="--d:.06s">
+        <span class="step-num">01</span>
+        <h3>下载插件文件</h3>
+        <p>在发布页面获取最新版本的 <code>NotifyIsland.cipx</code>，保存到方便找到的位置。</p>
+      </article>
+
+      <article class="step reveal" style="--d:.14s">
+        <span class="step-num">02</span>
+        <h3>导入 ClassIsland</h3>
+        <p>打开【应用设置】→【插件】→【导入插件】，选择刚刚下载的文件即可完成安装。</p>
+      </article>
+
+      <article class="step reveal" style="--d:.22s">
+        <span class="step-num">03</span>
+        <h3>发一条请求试试</h3>
+        <p>用任意方式向本地服务发一条消息，提醒马上就会出现在屏幕上。</p>
+      </article>
+    </div>
+
+    <p class="steps-note reveal" style="--d:.3s">
+      之后想什么时候提醒，就什么时候发一条 —— <b>不用再打开任何设置</b>。
+    </p>
+  </div>
+</section>
+
+<!-- ========== 5. 可选设置 ========== -->
+<section class="panel" id="options">
+  <div class="panel-inner">
+    <div class="panel-head">
+      <span class="eyebrow reveal">可选设置</span>
+      <h2 class="reveal" style="--d:.08s">想更细致一点？</h2>
+      <p class="reveal" style="--d:.16s">
+        下面这些都可以写进请求里。除了前两项，其余全都可以省略，省略时会使用默认值。
+      </p>
+    </div>
+
+    <div class="table-wrap reveal" style="--d:.22s">
+      <table>
+        <thead>
+          <tr>
+            <th>设置项</th>
+            <th>类型</th>
+            <th>必填</th>
+            <th>说明</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>title</code></td>
+            <td>文本</td>
+            <td><span class="req">必填</span></td>
+            <td>提醒的大标题</td>
+          </tr>
+          <tr>
+            <td><code>title_duration</code></td>
+            <td>数字</td>
+            <td><span class="req">必填</span></td>
+            <td>标题停留的秒数，默认 5</td>
+          </tr>
+          <tr>
+            <td><code>content</code></td>
+            <td>文本</td>
+            <td><span class="opt">可选</span></td>
+            <td>提醒的正文内容</td>
+          </tr>
+          <tr>
+            <td><code>content_type</code></td>
+            <td>文本</td>
+            <td><span class="opt">可选</span></td>
+            <td>普通展示 simple，或滚动展示 rolling</td>
+          </tr>
+          <tr>
+            <td><code>content_duration</code></td>
+            <td>数字</td>
+            <td><span class="opt">可选</span></td>
+            <td>正文停留的秒数</td>
+          </tr>
+          <tr>
+            <td><code>title_speech_enabled</code></td>
+            <td>开关</td>
+            <td><span class="opt">可选</span></td>
+            <td>是否把标题读出来，默认关闭</td>
+          </tr>
+          <tr>
+            <td><code>effect_enabled</code></td>
+            <td>开关</td>
+            <td><span class="opt">可选</span></td>
+            <td>是否播放提醒特效，默认开启</td>
+          </tr>
+          <tr>
+            <td><code>sound_enabled</code></td>
+            <td>开关</td>
+            <td><span class="opt">可选</span></td>
+            <td>是否播放提示音，默认关闭</td>
+          </tr>
+          <tr>
+            <td><code>topmost</code></td>
+            <td>开关</td>
+            <td><span class="opt">可选</span></td>
+            <td>提醒时是否把主界面置顶，默认关闭</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- ========== 6. 下载 ========== -->
+<section class="panel" id="download">
+  <div class="panel-inner">
+    <div class="dl-card reveal">
+      <h2>现在就开始</h2>
+      <p class="lead">
+        下载插件，导入 ClassIsland，然后发一条请求 —— 剩下的交给它就好。
+      </p>
+
+      <a class="btn btn-primary" href="https://github.com/linxianlww/NotifyIsland/releases">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+             stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+          <polyline points="7 10 12 15 17 10"/>
+          <line x1="12" y1="15" x2="12" y2="3"/>
+        </svg>
+        下载 NotifyIsland v1.0.1.0
+      </a>
+
+      <div class="dl-meta">
+        <span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+               stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="20 6 9 17 4 12"/>
+          </svg>
+          需要 ClassIsland
+        </span>
+        <span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+               stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="3" width="20" height="14" rx="2"/>
+            <line x1="8" y1="21" x2="16" y2="21"/>
+            <line x1="12" y1="17" x2="12" y2="21"/>
+          </svg>
+          Windows 10 及以上
+        </span>
+        <span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+               stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2 3 7v6c0 5 3.8 8.6 9 9 5.2-.4 9-4 9-9V7l-9-5z"/>
+          </svg>
+          免费开源 · LGPLv3
+        </span>
+      </div>
+
+      <div class="foot">
+        <a href="https://github.com/linxianlww/NotifyIsland">GitHub</a>
+        <a href="https://github.com/linxianlww/NotifyIsland/releases">发布页面</a>
+        <a href="https://github.com/linxianlww/NotifyIsland/blob/master/README.md">完整文档</a>
+        <a href="https://github.com/ClassIsland/ClassIsland">ClassIsland</a>
+        <span>·</span>
+        <span>由 咏叹调 Aria 开发</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+(function () {
+  'use strict';
+
+  var root = document.documentElement;
+
+  /* ---------- 1. 滚动驱动的背景视差 ---------- */
+  var ticking = false;
+  function updateScrollDriven() {
+    var max = root.scrollHeight - window.innerHeight;
+    var p = max > 0 ? window.scrollY / max : 0;
+    root.style.setProperty('--sp', p.toFixed(4));
+    ticking = false;
+  }
+  function onScroll() {
+    if (!ticking) {
+      ticking = true;
+      window.requestAnimationFrame(updateScrollDriven);
+    }
+  }
+  window.addEventListener('scroll', onScroll, { passive: true });
+  window.addEventListener('resize', onScroll, { passive: true });
+  updateScrollDriven();
+
+  /* ---------- 2. 导航栏背景 ---------- */
+  var nav = document.getElementById('nav');
+  function updateNav() {
+    nav.classList.toggle('scrolled', window.scrollY > 40);
+  }
+  window.addEventListener('scroll', updateNav, { passive: true });
+  updateNav();
+
+  /* ---------- 3. 当前分屏高亮 ---------- */
+  var navLinks = Array.prototype.slice.call(document.querySelectorAll('[data-nav]'));
+  var dots = Array.prototype.slice.call(document.querySelectorAll('.dots a'));
+
+  function setActive(id) {
+    navLinks.forEach(function (a) {
+      a.classList.toggle('active', a.getAttribute('href') === '#' + id);
+    });
+    dots.forEach(function (a) {
+      a.classList.toggle('active', a.getAttribute('href') === '#' + id);
+    });
+  }
+
+  var panels = Array.prototype.slice.call(document.querySelectorAll('.panel'));
+  if ('IntersectionObserver' in window) {
+    var centerIO = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (e.isIntersecting) setActive(e.target.id);
+      });
+    }, { rootMargin: '-50% 0px -50% 0px', threshold: 0 });
+    panels.forEach(function (p) { centerIO.observe(p); });
+  }
+
+  /* ---------- 4. 元素入场 ---------- */
+  var reveals = Array.prototype.slice.call(document.querySelectorAll('.reveal'));
+  if ('IntersectionObserver' in window) {
+    var revealIO = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        e.target.classList.toggle('in', e.isIntersecting);
+      });
+    }, { threshold: 0.12, rootMargin: '0px 0px -6% 0px' });
+    reveals.forEach(function (el) { revealIO.observe(el); });
+  } else {
+    reveals.forEach(function (el) { el.classList.add('in'); });
+  }
+
+  /* ---------- 5. 卡片跟随指针的光晕 ---------- */
+  Array.prototype.forEach.call(document.querySelectorAll('.card'), function (card) {
+    card.addEventListener('pointermove', function (e) {
+      var r = card.getBoundingClientRect();
+      card.style.setProperty('--mx', ((e.clientX - r.left) / r.width * 100) + '%');
+      card.style.setProperty('--my', ((e.clientY - r.top) / r.height * 100) + '%');
+    });
+  });
+
+  /* ---------- 6. 平滑锚点滚动 ---------- */
+  Array.prototype.forEach.call(document.querySelectorAll('a[href^="#"]'), function (a) {
+    a.addEventListener('click', function (e) {
+      var href = a.getAttribute('href');
+      if (href === '#') return;
+      var target = document.querySelector(href);
+      if (!target) return;
+      e.preventDefault();
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  });
+})();
+</script>
+
+</body>
+</html>
