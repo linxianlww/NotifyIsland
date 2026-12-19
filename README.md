@@ -2,8 +2,6 @@
 
 <div align="center">
 
-![NotifyIsland](icon.png)
-
 **通过 HTTP 接口触发 ClassIsland 提醒的插件**
 
 在本地启动 HTTP 服务端，接收 POST JSON 请求并将其转换为 ClassIsland 原生提醒展示。
